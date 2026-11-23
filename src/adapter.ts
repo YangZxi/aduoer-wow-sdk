@@ -74,6 +74,8 @@ export interface WowRequestContext {
   playlistSortOptions?: PlaylistSortOption[];
   accountName?: string;
   stateless?: boolean;
+  /** 是否允许 Aduoer 离线下载，默认关闭。 */
+  allowDownload?: boolean;
 }
 
 export interface ResolveContextInput {

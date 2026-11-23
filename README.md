@@ -34,6 +34,7 @@ app.use(createWowRouter({
 
     return {
       adapter,
+      allowDownload: process.env.WOW_ALLOW_DOWNLOAD === 'true',
       // 对外声明当前音乐源支持的音质选项。
       qualityMap: [
         { key: 'standard', label: '标准音质' },
@@ -53,6 +54,8 @@ app.listen(3000);
 `createWowRouter()` 自带 `/v1` 路由前缀，不要在 Express 中再次挂载 `/v1`。
 
 `GET /v1/status` 的 `data.version` 始终来自 SDK 自身版本。能力列表根据 Adapter 已实现的方法自动生成。
+
+`GET /v1/status` 的 `data.allowDownload` 声明是否允许 Aduoer 离线下载。SDK 仅在 `resolveContext` 返回 `allowDownload: true` 时开启，默认关闭。`GET /v1/track/url` 继续提供在线播放地址。
 
 `qualityMap` 会通过 `GET /v1/status` 返回，同时用于校验获取歌曲地址时传入的 `quality` 参数。
 

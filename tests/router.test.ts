@@ -160,12 +160,26 @@ describe('createWowRouter', () => {
         type: 'wow',
         version: sdkVersion,
         stateless: true,
+        allowDownload: false,
         capabilities: ['songDetail'],
         qualityMap: [],
         playlistSortOptions: []
       }
     });
     expect(response.body.data).not.toHaveProperty('apiVersion');
+  });
+
+  it.each([true, false])('声明离线下载开关 %s，播放地址仍可获取', async (allowDownload) => {
+    const trackUrl = { url: 'https://example.com/track.mp3', quality: 'standard', format: 'mp3', bitrate: 128, size: 1024 };
+    const app = express();
+    app.use(createWowRouter({
+      resolveContext: () => ({ adapter: { getTrackUrl: async () => trackUrl }, allowDownload }),
+      validateResponses: true
+    }));
+    const status = await request(app).get('/v1/status').expect(200);
+    expect(status.body.data.allowDownload).toBe(allowDownload);
+    const playback = await request(app).get('/v1/track/url?id=track-1').expect(200);
+    expect(playback.body.data).toEqual(trackUrl);
   });
 
   it('相似歌曲能力和路由由同一个 Adapter 方法提供', async () => {
@@ -424,6 +438,7 @@ describe('OpenAPI contract', () => {
     expect(openApiDocument.components.schemas).not.toHaveProperty('ToplistTrackPreview');
     expect(openApiDocument.components.schemas.Status.properties).toHaveProperty('version');
     expect(openApiDocument.components.schemas.Status.properties).toHaveProperty('stateless');
+    expect(openApiDocument.components.schemas.Status.properties.allowDownload).toMatchObject({ type: 'boolean', default: false });
     expect(openApiDocument.components.schemas.Status.properties).not.toHaveProperty('apiVersion');
   });
 

@@ -173,12 +173,13 @@ function simpleGet(
 export const wowRoutes: WowRouteDefinition[] = [
   {
     method: 'get', path: '/status', summary: '获取 Wow 源状态、SDK 版本、能力和音质选项', tag: 'status', response: 'Status',
-    run: async ({ adapter, qualityMap, playlistSortOptions, stateless }) => {
+    run: async ({ adapter, qualityMap, playlistSortOptions, stateless, allowDownload }) => {
       const resolvedStateless = stateless ?? true;
       return {
         type: 'wow',
         version: sdkVersion,
         stateless: resolvedStateless,
+        allowDownload: allowDownload === true,
         capabilities: (await import('./adapter')).inferCapabilities(adapter, resolvedStateless),
         qualityMap: qualityMap ?? [],
         playlistSortOptions: playlistSortOptions ?? []

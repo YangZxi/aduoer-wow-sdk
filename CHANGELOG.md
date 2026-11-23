@@ -1,5 +1,11 @@
 # aduoer-wow-sdk
 
+## 0.4.2
+
+### Patch Changes
+
+- 在 `/v1/status` 中返回 `allowDownload`，由请求上下文显式开启 Aduoer 离线下载，默认关闭。
+
 ## 0.4.1
 
 ### Patch Changes
