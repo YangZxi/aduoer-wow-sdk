@@ -34,7 +34,7 @@ app.use(createWowRouter({
 
     return {
       adapter,
-      allowDownload: process.env.WOW_ALLOW_DOWNLOAD === 'true',
+      allowDownload: process.env.ALLOW_DOWNLOAD === 'true',
       // 对外声明当前音乐源支持的音质选项。
       qualityMap: [
         { key: 'standard', label: '标准音质' },
