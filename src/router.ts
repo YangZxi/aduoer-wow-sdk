@@ -56,6 +56,7 @@ export function createWowRouter(options: CreateWowRouterOptions): Router {
 
   for (const definition of wowRoutes) {
     v1Router[definition.method](definition.path, async (request, response, next) => {
+      if (definition.cacheControl) response.set('Cache-Control', definition.cacheControl);
       try {
         if (definition.bodySchema && !Value.Check(definition.bodySchema, request.body)) {
           throw new WowError(`Invalid request body: ${validationMessage(definition.bodySchema, request.body)}`, 400);

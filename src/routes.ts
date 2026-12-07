@@ -1,7 +1,8 @@
 import type { Request } from 'express';
 import { Type, type TSchema } from '@sinclair/typebox';
 import type { WowAdapter, WowRequestContext } from './adapter';
-import { BadRequestError, UnsupportedFeatureError } from './errors';
+import { BadRequestError, UnsupportedFeatureError, WowError } from './errors';
+import { isDiscoverWidgetManifest } from './discover-widgets';
 import type { MutationFailure, schemas } from './schemas';
 import { sdkVersion } from './version';
 
@@ -26,6 +27,7 @@ export interface WowRouteDefinition {
   parameters?: ParameterSpec[];
   bodySchema?: TSchema;
   requiresStateful?: boolean;
+  cacheControl?: 'no-store';
   run(context: WowRequestContext, request: Request): Promise<unknown>;
 }
 
@@ -195,6 +197,15 @@ export const wowRoutes: WowRouteDefinition[] = [
     }
   },
   simpleGet('/playlist/category', '获取歌单分类', 'playlist', 'PlaylistCategory', 'getPlaylistCategories', 'playlistCategory', true),
+  {
+    method: 'get', path: '/discover/widgets', summary: '获取自定义首页小组件清单', tag: 'discovery',
+    response: 'DiscoverWidgetManifest', cacheControl: 'no-store',
+    run: async ({ adapter }) => {
+      const manifest = await callAdapter(adapter, 'getDiscoverWidgets', [], 'discoverWidgets');
+      if (!isDiscoverWidgetManifest(manifest)) throw new WowError('Invalid Discover widget manifest', 500);
+      return manifest;
+    }
+  },
   simpleGet('/toplist/list', '获取榜单分组', 'discovery', 'ToplistGroup', 'getToplist', 'toplist', true),
   {
     method: 'get', path: '/toplist/detail', summary: '获取榜单歌曲', tag: 'discovery', response: 'PlaylistDetail',

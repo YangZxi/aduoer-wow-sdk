@@ -2,5 +2,6 @@ node_modules/
 dist/
 coverage/
 openapi.json
+discover-widgets-v1.schema.json
 .DS_Store
 *.log

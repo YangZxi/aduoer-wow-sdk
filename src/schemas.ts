@@ -1,4 +1,5 @@
 import { Static, TSchema, Type } from '@sinclair/typebox';
+import { DiscoverWidgetAudioUrlSchema, DiscoverWidgetManifestSchema } from './discover-widgets';
 
 const nullable = <T extends TSchema>(schema: T, description: string) => (
   Type.Union([schema, Type.Null()], { description })
@@ -134,6 +135,11 @@ export const TrackUrlScheme = Type.Object({
   size: Type.Number({ minimum: 0, description: '音频文件大小，单位为字节。' })
 }, { $id: 'TrackUrl', description: '歌曲播放地址及其音频信息。', additionalProperties: false });
 
+export const DiscoverWidgetTrackUrlSchema = Type.Object({
+  ...TrackUrlScheme.properties,
+  url: DiscoverWidgetAudioUrlSchema
+}, { additionalProperties: false, description: TrackUrlScheme.description });
+
 export const TrackLyricsSchema = Type.Object({
   lyrics: Type.String({ description: '逐行原文歌词；没有内容时为空字符串。' }),
   wordLyrics: Type.String({ description: '逐字原文歌词；没有内容时为空字符串。' }),
@@ -210,12 +216,30 @@ export const ErrorResponseSchema = Type.Object({
   data: Type.Null({ description: '错误响应不包含业务数据，固定为 null。' })
 }, { $id: 'ErrorResponse', description: '所有错误响应的统一结构。', additionalProperties: false });
 
+function successfulResponse<T extends TSchema>(data: T) {
+  return Type.Object({ code: Type.Literal(200), data });
+}
+
+export const discoverWidgetResponseSchemas = {
+  WowManifestResponse: successfulResponse(DiscoverWidgetManifestSchema),
+  TrackItemsResponse: successfulResponse(TrackPageSchema),
+  PlaylistItemsResponse: successfulResponse(PlaylistPageSchema),
+  ArtistItemsResponse: successfulResponse(ArtistPageSchema),
+  AlbumItemsResponse: successfulResponse(AlbumPageSchema),
+  TrackDetailResponse: successfulResponse(TrackSchema),
+  PlaylistDetailResponse: successfulResponse(PlaylistDetailSchema),
+  ArtistDetailResponse: successfulResponse(ArtistDetailSchema),
+  AlbumDetailResponse: successfulResponse(AlbumDetailSchema),
+  TrackUrlResponse: successfulResponse(DiscoverWidgetTrackUrlSchema)
+} as const;
+
 export const schemas = {
   ApiResponse: ApiResponseSchema,
   ErrorResponse: ErrorResponseSchema,
   QualityOption: QualityOptionSchema,
   PlaylistSortOption: PlaylistSortOptionSchema,
   Status: StatusSchema,
+  DiscoverWidgetManifest: DiscoverWidgetManifestSchema,
   Artist: ArtistSchema,
   Album: AlbumSchema,
   Quality: QualitySchema,

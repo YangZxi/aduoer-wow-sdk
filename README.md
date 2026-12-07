@@ -121,9 +121,17 @@ app.listen(3000);
 
 能力检测只检查方法是否为函数，不会调用方法验证上游是否可用。请仅实现源真实支持的方法，避免用始终抛错或空结果的占位方法声明能力。能力列表不是所有接口的清单，未参与推断的基础接口仍可直接调用，未实现时返回 HTTP 501
 
+## Discover 首页小组件
+
+实现 `WowAdapter.getDiscoverWidgets()` 后，客户端可直接请求 `GET /v1/discover/widgets`。方法返回 `{ schemaVersion: 1, widgets }`，SDK 负责清单鉴权、校验和响应封装。成功返回 `widgets: []` 表示撤回此前发布的全部组件
+
+数据服务提供组件声明的 `itemsUrl`、可选 `detailUrl` 和歌曲播放地址接口 `trackUrl`。即使清单由 WOW 源发布，数据服务也默认收到匿名请求。需要认证的组件可以声明自己的 `header`
+
+构建生成 `aduoer-wow-sdk/discover-widgets-v1.schema.json`，包含 WOW 清单响应、HTTPS 链接返回的独立组件包、查询参数和类型化响应，可离线校验。开发者可以使用 `DiscoverWidgetItemsQuerySchema` 等定义及 `discoverWidgetResponseSchemas` 在数据服务内做同样的校验
+
 ## OpenAPI 文档
 
-SDK 在构建时从 TypeBox Schema 生成 `openapi.json`。每次 `main` 分支更新后，GitHub Actions 会更新 [`openapi-latest` Release](https://docs.aduoer.app/development/api-reference) 中的 `openapi.json`，供文档站构建时下载。
+SDK 在构建时从 TypeBox Schema 生成 `openapi.json` 与 `discover-widgets-v1.schema.json`。每次 `main` 分支更新后，GitHub Actions 会把这两份文件一起上传至 `openapi-latest` Release，供文档站构建时同步。
 
 
 ### 批量收藏和添加歌曲

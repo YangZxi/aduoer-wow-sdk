@@ -1,11 +1,17 @@
 import express from 'express';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
+import { Value } from '@sinclair/typebox/value';
 import {
   createWowRouter,
+  discoverWidgetResponseSchemas,
+  DiscoverWidgetTrackUrlQuerySchema,
   inferCapabilities,
+  isDiscoverWidgetManifest,
+  isImportedDiscoverWidgetManifest,
   openApiDocument,
   sdkVersion,
+  type DiscoverWidget,
   type Track,
   type WowAdapter
 } from '../src';
@@ -30,7 +36,85 @@ function createApp(adapter: WowAdapter, token = 'test-token', stateless?: boolea
   return app;
 }
 
+const discoverWidget = {
+  id: 'new-tracks',
+  title: '新歌',
+  contentType: 'track',
+  presentation: { type: 'carouselList' },
+  itemsUrl: 'https://catalog.example.com/tracks',
+  trackUrl: 'https://play.example.com/track/url',
+  streamOrigins: ['https://audio.example.com']
+} satisfies DiscoverWidget;
+
 describe('createWowRouter', () => {
+  it('直接请求发现清单，状态接口不增加能力，成功空清单明确撤回', async () => {
+    const widget = { ...discoverWidget, header: { Authorization: 'Bearer widget-test-token' } };
+    const manifest = { schemaVersion: 1 as const, widgets: [widget] };
+    const app = createApp({ getDiscoverWidgets: async () => manifest });
+    const status = await request(app).get('/v1/status').set('Authorization', 'test-token').expect(200);
+    expect(status.body.data.capabilities).toEqual([]);
+    await request(app).get('/v1/discover/widgets').expect(401);
+    const response = await request(app).get('/v1/discover/widgets').set('Authorization', 'test-token').expect('Cache-Control', 'no-store').expect(200);
+    expect(response.body).toEqual({ code: 200, data: manifest });
+    expect(openApiDocument.paths['/v1/discover/widgets'].get.tags).toEqual(['discovery']);
+    await request(createApp({})).get('/v1/discover/widgets').set('Authorization', 'test-token').expect(501);
+    const empty = createApp({ getDiscoverWidgets: async () => ({ schemaVersion: 1, widgets: [] }) });
+    await request(empty).get('/v1/discover/widgets').set('Authorization', 'test-token')
+      .expect(200, { code: 200, data: { schemaVersion: 1, widgets: [] } });
+  });
+
+  it('始终校验发现清单，不在错误响应中公开组件凭据', async () => {
+    const app = express();
+    app.use(createWowRouter({
+      resolveContext: () => ({
+        adapter: { getDiscoverWidgets: async () => ({ schemaVersion: 1, widgets: [
+          { ...discoverWidget, header: { HOST: 'invalid.example.com', Authorization: 'Bearer widget-test-token' } }
+        ] }) }
+      }),
+      validateResponses: false
+    }));
+    const response = await request(app).get('/v1/discover/widgets').expect(500);
+    expect(response.body).toEqual({ code: 500, message: 'Invalid Discover widget manifest', data: null });
+    const duplicate = createApp({ getDiscoverWidgets: async () => ({ schemaVersion: 1, widgets: [discoverWidget, discoverWidget] }) });
+    await request(duplicate).get('/v1/discover/widgets').set('Authorization', 'test-token').expect(500);
+  });
+
+  it('导入相对地址需要 baseUrl，歌曲组件必须声明 trackUrl，展示类型只接受 carouselList', () => {
+    const { trackUrl, streamOrigins, ...withoutPlayback } = discoverWidget;
+    const wrapper = { id: 'example.radio', name: 'Radio', author: 'Developer', version: '2.1.0', schemaVersion: 1 };
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, widgets: [discoverWidget] })).toBe(true);
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, widgets: [withoutPlayback] })).toBe(false);
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, widgets: [{ ...withoutPlayback, contentType: 'artist' }] })).toBe(true);
+    const relative = { ...wrapper, widgets: [{ ...discoverWidget, trackUrl: 'track/url' }] };
+    expect(isImportedDiscoverWidgetManifest(relative)).toBe(false);
+    expect(isImportedDiscoverWidgetManifest({ ...relative, baseUrl: 'https://play.example.com/api/' })).toBe(true);
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, widgets: [{ ...discoverWidget, presentation: { type: 'grid' } }] })).toBe(false);
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, widgets: [discoverWidget, discoverWidget] })).toBe(false);
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, id: 'example_radio', widgets: [discoverWidget] })).toBe(false);
+    expect(isImportedDiscoverWidgetManifest({ ...wrapper, version: 2, widgets: [discoverWidget] })).toBe(false);
+    expect(isImportedDiscoverWidgetManifest({ manifest: { schemaVersion: 1, widgets: [discoverWidget] } })).toBe(false);
+  });
+
+  it('歌曲地址接口沿用 WOW 音质参数及响应模型，并允许 HTTPS 签名地址', () => {
+    expect(Value.Check(DiscoverWidgetTrackUrlQuerySchema, { id: 'track-1', quality: 'lossless' })).toBe(true);
+    expect(Value.Check(DiscoverWidgetTrackUrlQuerySchema, { quality: 'lossless' })).toBe(false);
+    const data = { url: 'https://audio.example.com/a.flac?signature=a%2Fb', quality: 'lossless', format: 'flac', bitrate: null, size: 1 };
+    expect(Value.Check(discoverWidgetResponseSchemas.TrackUrlResponse, { code: 200, data })).toBe(true);
+    expect(Value.Check(discoverWidgetResponseSchemas.TrackUrlResponse, { code: 200, data: { ...data, url: 'file:///a.flac' } })).toBe(false);
+  });
+
+  it('按客户端规则拒绝端口 0 和 Unicode 规范等价的组件 ID', () => {
+    const widget = { ...discoverWidget, id: 'caf\u00e9' };
+    const otherEncoding = { ...widget, id: 'cafe\u0301' };
+    expect(isDiscoverWidgetManifest({ schemaVersion: 1, widgets: [widget] })).toBe(true);
+    expect(isDiscoverWidgetManifest({ schemaVersion: 1, widgets: [widget, otherEncoding] })).toBe(false);
+    const manifest = (extra: Partial<DiscoverWidget>) => ({ schemaVersion: 1, widgets: [{ ...widget, ...extra }] });
+    expect(isDiscoverWidgetManifest(manifest({ itemsUrl: 'https://catalog.example.com:0/tracks' }))).toBe(false);
+    expect(isDiscoverWidgetManifest(manifest({ streamOrigins: ['https://audio.example.com:0'] }))).toBe(false);
+    expect(isDiscoverWidgetManifest(manifest({ itemsUrl: 'https://catalog.example.com:65535/tracks' }))).toBe(true);
+    const pack = { ...manifest({ itemsUrl: 'tracks' }), id: 'example.radio', name: 'Radio', author: 'Developer', version: '1' };
+    expect(isImportedDiscoverWidgetManifest({ ...pack, baseUrl: 'https://catalog.example.com:0/' })).toBe(false);
+  });
   it('艺人列表独立分页，旧热门艺人仍调用原方法并返回数组', async () => {
     const artist = { id: 'artist-1', name: '艺人' };
     const getArtists = vi.fn(async (offset: number, limit: number) => ({ items: [artist], offset, limit, hasMore: true }));

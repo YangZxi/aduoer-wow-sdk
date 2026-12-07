@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import type { DiscoverWidgetManifest } from './discover-widgets';
 import type {
   Album,
   Artist,
@@ -25,6 +26,7 @@ import type {
 } from './schemas';
 
 export interface WowAdapter {
+  getDiscoverWidgets?(): Promise<DiscoverWidgetManifest>;
   getPlaylists?(offset: number, limit: number, category?: string): Promise<PlaylistPage>;
   getPlaylistCategories?(): Promise<PlaylistCategory[]>;
   getToplist?(): Promise<ToplistGroup[]>;

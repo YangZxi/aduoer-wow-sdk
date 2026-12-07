@@ -9,6 +9,7 @@
   "files": [
     "dist",
     "openapi.json",
+    "discover-widgets-v1.schema.json",
     "README.md",
     "LICENSE"
   ],
@@ -17,13 +18,14 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./openapi.json": "./openapi.json"
+    "./openapi.json": "./openapi.json",
+    "./discover-widgets-v1.schema.json": "./discover-widgets-v1.schema.json"
   },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "clean": "rm -rf dist coverage openapi.json",
+    "clean": "rm -rf dist coverage openapi.json discover-widgets-v1.schema.json",
     "build": "npm run clean && tsc -p tsconfig.build.json && node dist/write-openapi.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

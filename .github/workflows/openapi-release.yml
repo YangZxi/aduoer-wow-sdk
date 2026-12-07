@@ -1,4 +1,4 @@
-name: Publish OpenAPI
+name: Publish API Schemas
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Publish rolling OpenAPI release
+      - name: Publish rolling API schema release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: openapi-latest
@@ -34,13 +34,13 @@ jobs:
           git push origin "refs/tags/$RELEASE_TAG" --force
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" openapi.json --clobber
+            gh release upload "$RELEASE_TAG" openapi.json discover-widgets-v1.schema.json --clobber
             gh release edit "$RELEASE_TAG" \
-              --title "Latest OpenAPI document" \
+              --title "Latest API schemas" \
               --notes "Generated from commit $GITHUB_SHA on main."
           else
-            gh release create "$RELEASE_TAG" openapi.json \
+            gh release create "$RELEASE_TAG" openapi.json discover-widgets-v1.schema.json \
               --prerelease \
-              --title "Latest OpenAPI document" \
+              --title "Latest API schemas" \
               --notes "Generated from commit $GITHUB_SHA on main."
           fi
