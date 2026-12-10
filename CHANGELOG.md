@@ -1,5 +1,12 @@
 # aduoer-wow-sdk
 
+## 0.5.0
+
+### Minor Changes
+
+- cf1ff1c: 支持 WOW 自定义首页小组件清单及可用于 HTTPS 链接分发的独立组件包 v1 Schema
+- 0dd3f0a: 在原有歌单详情、用户歌单和收藏读取接口支持按页请求，并保留旧客户端的全量响应。
+
 ## 0.4.2
 
 ### Patch Changes
