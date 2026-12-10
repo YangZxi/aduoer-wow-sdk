@@ -3,7 +3,7 @@ import { Type, type TSchema } from '@sinclair/typebox';
 import type { WowAdapter, WowRequestContext } from './adapter';
 import { BadRequestError, UnsupportedFeatureError, WowError } from './errors';
 import { isDiscoverWidgetManifest } from './discover-widgets';
-import type { MutationFailure, schemas } from './schemas';
+import type { MutationFailure, PlaylistDetail, PlaylistDetailPage, Track, schemas } from './schemas';
 import { sdkVersion } from './version';
 
 export type SchemaName = keyof typeof schemas;
@@ -23,6 +23,7 @@ export interface WowRouteDefinition {
   tag: string;
   response: SchemaName;
   responseArray?: boolean;
+  pageResponse?: SchemaName;
   deprecated?: boolean;
   parameters?: ParameterSpec[];
   bodySchema?: TSchema;
@@ -44,6 +45,16 @@ const paginationParams: ParameterSpec[] = [
   { name: 'offset', in: 'query', description: '相对于结果集起点的偏移量，从 0 开始。', schema: { type: 'integer', minimum: 0, default: 0 } },
   { name: 'limit', in: 'query', description: '本次请求期望返回的最大数量；具体上限由接口决定。', schema: { type: 'integer', minimum: 1, default: 20 } }
 ];
+
+const userPaginationParams: ParameterSpec[] = paginationParams.map((parameter) => ({
+  ...parameter,
+  description: `${parameter.description} 提供 offset 或 limit 时返回分页数据。`,
+  schema: { ...parameter.schema, ...(parameter.name === 'limit' ? { maximum: 100 } : {}) }
+}));
+
+export function requestsPage(request: Request): boolean {
+  return request.query.offset !== undefined || request.query.limit !== undefined;
+}
 
 const idParam = (resourceName: string): ParameterSpec => ({
   name: 'id',
@@ -172,6 +183,73 @@ function simpleGet(
   };
 }
 
+type UserPage<T> = { items: T[]; offset: number; limit: number; hasMore: boolean };
+
+function nextOffset(page: { offset: number; hasMore: boolean }, offset: number, count: number, limit: number): number | undefined {
+  if (typeof page.hasMore !== 'boolean') {
+    throw new WowError('Adapter must return a boolean hasMore', 500);
+  }
+  if (page.offset !== offset || count > limit || !Number.isSafeInteger(offset + count)) {
+    throw new WowError('Adapter returned an invalid page range', 500);
+  }
+  return page.hasMore && count > 0 ? offset + count : undefined;
+}
+
+/** 旧版客户端仍接收数组。仅实现分页的 Adapter 由 SDK 逐页汇总。 */
+function userList<T>(
+  path: string, summary: string, response: SchemaName, pageResponse: SchemaName, feature: string,
+  legacy: (adapter: WowAdapter) => (() => Promise<T[]>) | undefined,
+  paged: (adapter: WowAdapter) => ((offset: number, limit: number) => Promise<UserPage<T>>) | undefined
+): WowRouteDefinition {
+  return {
+    method: 'get', path, summary, tag: 'user', response, responseArray: true, pageResponse,
+    parameters: userPaginationParams, requiresStateful: true,
+    run: async ({ adapter }, request) => {
+      const fetchPage = paged(adapter);
+      if (requestsPage(request)) {
+        const [offset, limit] = paging(request);
+        if (!fetchPage) throw new UnsupportedFeatureError(feature);
+        const page = await fetchPage(offset, limit);
+        nextOffset(page, offset, page.items.length, limit);
+        return page;
+      }
+      const fetchLegacy = legacy(adapter);
+      if (fetchLegacy) return fetchLegacy();
+      if (!fetchPage) throw new UnsupportedFeatureError(feature);
+
+      const items: T[] = [];
+      let offset: number | undefined = 0;
+      while (offset !== undefined) {
+        const page = await fetchPage(offset, 100);
+        items.push(...page.items);
+        offset = nextOffset(page, offset, page.items.length, 100);
+      }
+      return items;
+    }
+  };
+}
+
+/** 旧版详情需要歌曲总数。上游缺少总数时，读到末页后计算，仍遵守 trackLimit。 */
+async function legacyPlaylistDetail(
+  fetchPage: (offset: number, limit: number) => Promise<PlaylistDetailPage>, trackLimit: number
+): Promise<PlaylistDetail> {
+  const limit = trackLimit < 0 ? 100 : Math.max(1, Math.min(100, trackLimit));
+  const { tracks: firstTracks, offset: firstOffset, limit: _pageLimit, hasMore, totalCount, ...playlist } = await fetchPage(0, limit);
+  const tracks: Track[] = trackLimit < 0 ? [...firstTracks] : firstTracks.slice(0, trackLimit);
+  let trackCount = playlist.trackCount ?? totalCount;
+  let loaded = firstTracks.length;
+  let offset = nextOffset({ offset: firstOffset, hasMore }, 0, firstTracks.length, limit);
+  while (offset !== undefined && (trackCount === undefined || trackLimit < 0 || tracks.length < trackLimit)) {
+    const size = trackLimit >= 0 && trackCount !== undefined ? Math.min(100, trackLimit - tracks.length) : 100;
+    const page = await fetchPage(offset, size);
+    trackCount ??= page.trackCount ?? page.totalCount;
+    loaded += page.tracks.length;
+    tracks.push(...(trackLimit < 0 ? page.tracks : page.tracks.slice(0, trackLimit - tracks.length)));
+    offset = nextOffset(page, offset, page.tracks.length, size);
+  }
+  return { ...playlist, trackCount: trackCount ?? loaded, tracks };
+}
+
 export const wowRoutes: WowRouteDefinition[] = [
   {
     method: 'get', path: '/status', summary: '获取 Wow 源状态、SDK 版本、能力和音质选项', tag: 'status', response: 'Status',
@@ -232,22 +310,32 @@ export const wowRoutes: WowRouteDefinition[] = [
     }
   },
   {
-    method: 'get', path: '/playlist/detail', summary: '获取歌单详情', tag: 'playlist', response: 'PlaylistDetail', parameters: [
-      idParam('歌单'), trackLimitParam,
+    method: 'get', path: '/playlist/detail', summary: '获取歌单详情', tag: 'playlist', response: 'PlaylistDetail',
+    pageResponse: 'PlaylistDetailPage', parameters: [
+      idParam('歌单'), { ...trackLimitParam, description: `${trackLimitParam.description} 仅用于非分页请求。` }, ...userPaginationParams,
       { name: 'sort', in: 'query', description: '排序标识，可从状态接口的 playlistSortOptions 获取。', schema: { type: 'string' } },
       { name: 'order', in: 'query', description: '排序方向。', schema: { type: 'string', enum: ['asc', 'desc'] } }
     ],
-    run: ({ adapter, playlistSortOptions }, request) => {
+    run: async ({ adapter, playlistSortOptions }, request) => {
       const sort = stringValue(request.query.sort, 'sort', false);
       const order = stringValue(request.query.order, 'order', false);
       if (sort && !playlistSortOptions?.some((option) => option.key === sort)) throw new BadRequestError('Unsupported sort');
-      if (order && order !== 'asc' && order !== 'desc') throw new BadRequestError('Unsupported order');
+      if (order !== undefined && order !== 'asc' && order !== 'desc') throw new BadRequestError('Unsupported order');
       if (order && !sort) throw new BadRequestError('sort is required when order is set');
-      return callAdapter(adapter, 'getPlaylistDetail', [
-        stringValue(request.query.id, 'id'),
-        integerValue(request.query.trackLimit, 'trackLimit', -1, -1, 1000),
-        sort, order
-      ], 'playlists');
+      const id = stringValue(request.query.id, 'id')!;
+      const fetchPage = adapter.getPlaylistDetailPage;
+      if (requestsPage(request)) {
+        if (request.query.trackLimit !== undefined) throw new BadRequestError('trackLimit cannot be combined with offset or limit');
+        const [offset, limit] = paging(request);
+        if (!fetchPage) throw new UnsupportedFeatureError('playlistDetailPage');
+        const page = await fetchPage.call(adapter, id, offset, limit, sort, order);
+        nextOffset(page, offset, page.tracks.length, limit);
+        return page;
+      }
+      const trackLimit = integerValue(request.query.trackLimit, 'trackLimit', -1, -1, 1000);
+      if (adapter.getPlaylistDetail) return adapter.getPlaylistDetail(id, trackLimit, sort, order);
+      if (!fetchPage) throw new UnsupportedFeatureError('playlists');
+      return legacyPlaylistDetail((offset, limit) => fetchPage.call(adapter, id, offset, limit, sort, order), trackLimit);
     }
   },
   {
@@ -375,10 +463,14 @@ export const wowRoutes: WowRouteDefinition[] = [
     method: 'post', path: '/album/favorite', summary: '收藏或取消收藏专辑', tag: 'album', response: 'MutationStatus', bodySchema: favoriteBody('专辑'), requiresStateful: true,
     run: ({ adapter }, request) => callAdapter(adapter, 'favoriteAlbum', [bodyString(request, 'id'), request.body.status], 'favoriteAlbum')
   },
-  simpleGet('/user/artist/list', '获取当前账号收藏艺人', 'user', 'Artist', 'userArtists', 'userArtists', true, true),
-  simpleGet('/user/album/list', '获取当前账号收藏专辑', 'user', 'Album', 'userAlbums', 'userAlbums', true, true),
-  simpleGet('/user/playlist/list', '获取当前账号歌单', 'user', 'Playlist', 'getUserPlaylist', 'playlists', true, true),
-  simpleGet('/user/favorite/tracks', '获取当前账号收藏歌曲', 'user', 'Track', 'userFavoriteTracks', 'favoriteTracks', true, true),
+  userList('/user/artist/list', '获取当前账号收藏艺人', 'Artist', 'ArtistPage', 'userArtists',
+    (adapter) => adapter.userArtists?.bind(adapter), (adapter) => adapter.userArtistsPage?.bind(adapter)),
+  userList('/user/album/list', '获取当前账号收藏专辑', 'Album', 'AlbumPage', 'userAlbums',
+    (adapter) => adapter.userAlbums?.bind(adapter), (adapter) => adapter.userAlbumsPage?.bind(adapter)),
+  userList('/user/playlist/list', '获取当前账号歌单', 'Playlist', 'PlaylistPage', 'userPlaylists',
+    (adapter) => adapter.getUserPlaylist?.bind(adapter), (adapter) => adapter.getUserPlaylistPage?.bind(adapter)),
+  userList('/user/favorite/tracks', '获取当前账号收藏歌曲', 'Track', 'TrackPage', 'favoriteTracks',
+    (adapter) => adapter.userFavoriteTracks?.bind(adapter), (adapter) => adapter.userFavoriteTracksPage?.bind(adapter)),
   simpleGet('/user/me', '获取当前账号资料', 'user', 'UserProfile', 'getUserMe', 'user', false, true)
 ];
 

@@ -193,12 +193,23 @@ export const PlaylistTrackAdditionResultSchema = Type.Union([
   MutationSuccessSchema, Type.Array(MutationFailureSchema)
 ], { $id: 'PlaylistTrackAdditionResult', description: 'trackId 请求返回单曲结果；trackIds 请求仅返回失败歌曲，空数组表示全部成功。' });
 
-export const paginatedSchema = <T extends TSchema>(item: T, id?: string) => Type.Object({
-  items: Type.Array(item, { description: '当前页的数据列表。' }),
+const pageProperties = {
   offset: Type.Integer({ minimum: 0, description: '当前页相对于结果集起点的偏移量。' }),
   limit: Type.Integer({ minimum: 1, description: '当前请求的最大返回数量。' }),
-  hasMore: Type.Boolean({ description: '是否还有更多数据可继续请求。' })
+  hasMore: Type.Boolean({ description: '是否还有更多数据可继续请求。' }),
+  totalCount: Type.Optional(Type.Integer({ minimum: 0, description: '已知时返回结果集的总数量。' }))
+};
+
+export const paginatedSchema = <T extends TSchema>(item: T, id?: string) => Type.Object({
+  items: Type.Array(item, { description: '当前页的数据列表。' }),
+  ...pageProperties
 }, { ...(id ? { $id: id } : {}), description: '分页结果。', additionalProperties: false });
+
+export const PlaylistDetailPageSchema = Type.Object({
+  ...PlaylistDetailSchema.properties,
+  ...pageProperties,
+  trackCount: Type.Optional(PlaylistSchema.properties.trackCount)
+}, { $id: 'PlaylistDetailPage', description: '歌单资料与一页歌曲。', additionalProperties: false });
 
 export const PlaylistPageSchema = paginatedSchema(PlaylistSchema, 'PlaylistPage');
 export const TrackPageSchema = paginatedSchema(TrackSchema, 'TrackPage');
@@ -247,6 +258,7 @@ export const schemas = {
   Creator: CreatorSchema,
   Playlist: PlaylistSchema,
   PlaylistDetail: PlaylistDetailSchema,
+  PlaylistDetailPage: PlaylistDetailPageSchema,
   PlaylistCategory: PlaylistCategorySchema,
   ToplistTrackSummary: ToplistTrackSummarySchema,
   Toplist: ToplistSchema,
@@ -277,6 +289,7 @@ export type Quality = Static<typeof QualitySchema>;
 export type Track = Static<typeof TrackSchema>;
 export type Playlist = Static<typeof PlaylistSchema>;
 export type PlaylistDetail = Static<typeof PlaylistDetailSchema>;
+export type PlaylistDetailPage = Static<typeof PlaylistDetailPageSchema>;
 export type PlaylistCategory = Static<typeof PlaylistCategorySchema>;
 export type ToplistTrackSummary = Static<typeof ToplistTrackSummarySchema>;
 export type Toplist = Static<typeof ToplistSchema>;

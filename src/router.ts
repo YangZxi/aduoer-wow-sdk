@@ -4,7 +4,7 @@ import { Value } from '@sinclair/typebox/value';
 import type { ResolveWowContext, WowRequestContext } from './adapter';
 import { UnauthorizedError, UnsupportedFeatureError, WowError } from './errors';
 import { schemas } from './schemas';
-import { wowRedirects, wowRoutes } from './routes';
+import { wowRedirects, wowRoutes, requestsPage } from './routes';
 
 const V1_PREFIX = '/v1';
 
@@ -68,8 +68,9 @@ export function createWowRouter(options: CreateWowRouterOptions): Router {
 
         const data = await definition.run(request.wowContext!, request);
         if (validateResponses) {
-          const baseSchema = schemas[definition.response];
-          const responseSchema = definition.responseArray ? Type.Array(baseSchema) : baseSchema;
+          const pageResponse = requestsPage(request) ? definition.pageResponse : undefined;
+          const baseSchema = schemas[pageResponse ?? definition.response];
+          const responseSchema = !pageResponse && definition.responseArray ? Type.Array(baseSchema) : baseSchema;
           if (!Value.Check(responseSchema, data)) {
             throw new WowError(`Adapter response does not match ${definition.response}: ${validationMessage(responseSchema, data)}`, 500);
           }

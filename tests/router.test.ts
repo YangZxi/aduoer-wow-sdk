@@ -708,3 +708,78 @@ describe('batch track mutations', () => {
       .set('Authorization', 'test-token').send({ ...body, status: true }).expect(400);
   });
 });
+
+
+describe('同地址的用户数据分页', () => {
+  const path = '/v1/user/favorite/tracks';
+  const setup = (adapter: WowAdapter) => request(createApp(adapter, 'test-token', false));
+  const playlist = { id: 'p', name: '示例歌单', description: '', coverUrl: '', favorite: false };
+
+  it('显式请求只返回当前页，旧请求逐页读取短页并在空页停止', async () => {
+    const page = vi.fn(async (offset: number, limit: number) => ({
+      items: offset < 2 ? [{ ...track, id: String(offset) }] : [],
+      offset, limit, hasMore: true
+    }));
+    const client = setup({ userFavoriteTracksPage: page });
+    const status = await client.get('/v1/status').set('Authorization', 'test-token').expect(200);
+    expect(status.body.data.capabilities).toEqual(expect.arrayContaining(['favoriteTracks', 'favoriteTracksPage']));
+
+    const one = await client.get(`${path}?offset=1&limit=20`).set('Authorization', 'test-token').expect(200);
+    expect(one.body.data).toEqual({ items: [{ ...track, id: '1' }], offset: 1, limit: 20, hasMore: true });
+    expect(page.mock.calls).toEqual([[1, 20]]);
+
+    page.mockClear();
+    const legacy = await client.get(path).set('Authorization', 'test-token').expect(200);
+    expect(legacy.body.data.map((item: Track) => item.id)).toEqual(['0', '1']);
+    expect(page.mock.calls).toEqual([[0, 100], [1, 100], [2, 100]]);
+  });
+
+  it('仅有旧方法时保留旧响应，并拒绝分页请求', async () => {
+    const client = setup({ userFavoriteTracks: async () => [track] });
+    await client.get(path).set('Authorization', 'test-token').expect(200, { code: 200, data: [track] });
+    await client.get(`${path}?limit=20`).set('Authorization', 'test-token').expect(501);
+  });
+
+  it('歌单分页不要求总数，旧详情仍补齐总数并遵守 trackLimit', async () => {
+    const getPlaylistDetailPage = vi.fn(async (id: string, offset: number, limit: number) => ({
+      ...playlist, id, tracks: [{ ...track, id: String(offset) }], offset, limit, hasMore: offset === 0
+    }));
+    const client = setup({ getPlaylistDetailPage });
+    const page = await client.get('/v1/playlist/detail?id=p&limit=1').set('Authorization', 'test-token').expect(200);
+    expect(page.body.data).toEqual({ ...playlist, tracks: [{ ...track, id: '0' }], offset: 0, limit: 1, hasMore: true });
+    const legacy = await client.get('/v1/playlist/detail?id=p&trackLimit=1').set('Authorization', 'test-token').expect(200);
+    expect(legacy.body.data).toEqual({ ...playlist, trackCount: 2, tracks: [{ ...track, id: '0' }] });
+    await client.get('/v1/playlist/detail?id=p&limit=1&trackLimit=1').set('Authorization', 'test-token').expect(400);
+  });
+
+  it('发布两种响应，分页必填 hasMore，并校验返回偏移', async () => {
+    expect(openApiDocument.paths['/v1/user/favorite/tracks'].get.responses).toMatchObject({
+      200: { content: { 'application/json': { schema: { allOf: [
+        { $ref: '#/components/schemas/ApiResponse' },
+        { properties: { data: { oneOf: [{ type: 'array' }, { $ref: '#/components/schemas/TrackPage' }] } } }
+      ] } } } }
+    });
+    const badOffset = setup({
+      userFavoriteTracksPage: async (_offset, limit) => ({ items: [track], offset: 0, limit, hasMore: false })
+    });
+    await badOffset.get(`${path}?offset=1`).set('Authorization', 'test-token').expect(500);
+    const missingHasMore = setup({
+      userFavoriteTracksPage: async (offset, limit) => ({ items: [track], offset, limit } as Awaited<ReturnType<NonNullable<WowAdapter['userFavoriteTracksPage']>>>)
+    });
+    await missingHasMore.get(`${path}?offset=0`).set('Authorization', 'test-token').expect(500);
+    await missingHasMore.get(path).set('Authorization', 'test-token').expect(500);
+  });
+
+  it('关闭响应 Schema 校验后仍拒绝分页控制字段错误', async () => {
+    const adapter = {
+      userFavoriteTracksPage: vi.fn(async (offset: number, limit: number) => ({
+        items: [track], offset, limit, hasMore: 'false'
+      } as unknown as Awaited<ReturnType<NonNullable<WowAdapter['userFavoriteTracksPage']>>>))
+    };
+    const app = express();
+    app.use(createWowRouter({ resolveContext: () => ({ adapter, stateless: false }), validateResponses: false }));
+    await request(app).get(path).expect(500);
+    await request(app).get(`${path}?limit=20`).expect(500);
+    expect(adapter.userFavoriteTracksPage.mock.calls).toEqual([[0, 100], [0, 20]]);
+  });
+});

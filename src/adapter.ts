@@ -13,6 +13,7 @@ import type {
   Playlist,
   PlaylistCategory,
   PlaylistDetail,
+  PlaylistDetailPage,
   PlaylistPage,
   QualityOption,
   PlaylistSortOption,
@@ -37,6 +38,7 @@ export interface WowAdapter {
   getArtists?(offset: number, limit: number): Promise<ArtistPage>;
   getRecommendedPlaylist?(offset: number, limit: number): Promise<PlaylistPage>;
   getPlaylistDetail?(id: string, trackLimit?: number, sort?: string, order?: 'asc' | 'desc'): Promise<PlaylistDetail>;
+  getPlaylistDetailPage?(id: string, offset: number, limit: number, sort?: string, order?: 'asc' | 'desc'): Promise<PlaylistDetailPage>;
   createPlaylist?(name: string): Promise<Playlist>;
   deletePlaylist?(id: string): Promise<MutationSuccess>;
   updatePlaylist?(id: string, name: string, description: string): Promise<Playlist>;
@@ -67,6 +69,10 @@ export interface WowAdapter {
   userAlbums?(): Promise<Album[]>;
   getUserPlaylist?(): Promise<Playlist[]>;
   userFavoriteTracks?(): Promise<Track[]>;
+  userArtistsPage?(offset: number, limit: number): Promise<ArtistPage>;
+  userAlbumsPage?(offset: number, limit: number): Promise<AlbumPage>;
+  getUserPlaylistPage?(offset: number, limit: number): Promise<PlaylistPage>;
+  userFavoriteTracksPage?(offset: number, limit: number): Promise<TrackPage>;
   getUserMe?(): Promise<UserProfile>;
 }
 
@@ -114,6 +120,11 @@ const capabilityMethods = {
   trackFavorite: ['favoriteTrack'],
   favoriteTracks: ['userFavoriteTracks'],
   userPlaylists: ['getUserPlaylist'],
+  favoriteTracksPage: ['userFavoriteTracksPage'],
+  userPlaylistsPage: ['getUserPlaylistPage'],
+  userArtistsPage: ['userArtistsPage'],
+  userAlbumsPage: ['userAlbumsPage'],
+  playlistDetailPage: ['getPlaylistDetailPage'],
   userProfile: ['getUserMe'],
   roamTracks: ['getRoamTracks'],
   dailyTracks: ['getDailyTracks']
@@ -125,12 +136,20 @@ const statefulCapabilities = new Set([
   'trackFavorite',
   'favoriteTracks',
   'userPlaylists',
+  'favoriteTracksPage',
+  'userPlaylistsPage',
+  'userArtistsPage',
+  'userAlbumsPage',
   'userProfile'
 ]);
 
 export function inferCapabilities(adapter: WowAdapter, stateless = true): string[] {
   return Object.entries(capabilityMethods)
-    .filter(([, methods]) => methods.every((method) => typeof adapter[method as keyof WowAdapter] === 'function'))
+    .filter(([capability, methods]) => {
+      if (capability === 'favoriteTracks' && adapter.userFavoriteTracksPage) return true;
+      if (capability === 'userPlaylists' && adapter.getUserPlaylistPage) return true;
+      return methods.every((method) => typeof adapter[method as keyof WowAdapter] === 'function');
+    })
     .filter(([capability]) => !stateless || !statefulCapabilities.has(capability))
     .map(([capability]) => capability);
 }

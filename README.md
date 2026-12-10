@@ -63,6 +63,24 @@ app.listen(3000);
 
 完整教程与 Scalar API Reference 位于 [Aduoer 开发文档](https://aduoer-music.github.io/docs/development/)。
 
+## 用户歌单、收藏和歌单歌曲分页
+
+以下路径通过 `offset` 或 `limit` 选择分页格式。两者都省略时返回原有格式，支持旧版 App。每个分页能力由 SDK 根据对应 Adapter 方法推断，并在 `GET /v1/status` 单独声明。
+
+| GET 路径 | 分页 Adapter 方法 | capability |
+|---|---|---|
+| `/v1/user/playlist/list` | `getUserPlaylistPage(offset, limit)` | `userPlaylistsPage` |
+| `/v1/user/favorite/tracks` | `userFavoriteTracksPage(offset, limit)` | `favoriteTracksPage` |
+| `/v1/user/artist/list` | `userArtistsPage(offset, limit)` | `userArtistsPage` |
+| `/v1/user/album/list` | `userAlbumsPage(offset, limit)` | `userAlbumsPage` |
+| `/v1/playlist/detail` | `getPlaylistDetailPage(id, offset, limit, sort, order)` | `playlistDetailPage` |
+
+`offset` 默认 0，`limit` 默认 20，最大 100。列表返回 `{ items, offset, limit, hasMore, totalCount? }`。分页详情把当页歌曲放在原有的 `tracks` 字段，并返回 `offset`、`limit`、`hasMore` 和可选的 `totalCount`。分页详情允许省略未知的 `trackCount`，已知时填写整张歌单的曲数。分页请求可以继续传 `sort` 和 `order`，排序针对整张歌单，`trackLimit` 只用于非分页请求。
+
+`hasMore` 必填，`totalCount` 可省略。下一页偏移为当前 `offset` 加上实际返回条数。请保持分页顺序稳定，最后一页返回 `hasMore: false`。成功返回的空页会结束读取。
+
+源只需要实现对应的分页方法。旧版 App 请求原格式时，若 Adapter 没有旧方法，SDK 会逐页读取并组装旧响应。已有旧方法时优先使用旧方法。用户数据分页只在有状态源开放。
+
 ## 歌曲位置
 
 `Track` 支持以下可选字段，未知时省略。
@@ -97,7 +115,8 @@ app.listen(3000);
 | `toplist` | 排行榜列表 | 全部源 |
 | `toplistTracks` | 排行榜歌曲 | 全部源 |
 | `newTracks` | 新歌 | 全部源 |
-| `topArtists` | 热门艺人 | 全部源 |
+| `topArtists` | 热门艺人（已弃用） | 全部源 |
+| `artistList` | 艺人列表分页 | 全部源 |
 | `songDetail` | 歌曲详情 | 全部源 |
 | `similarTracks` | 相似歌曲 | 全部源 |
 | `songUrl` | 歌曲播放地址 | 全部源 |
@@ -113,6 +132,11 @@ app.listen(3000);
 | `trackFavorite` | 收藏或取消收藏歌曲 | 仅有状态源 |
 | `favoriteTracks` | 用户收藏歌曲 | 仅有状态源 |
 | `userPlaylists` | 用户歌单 | 仅有状态源 |
+| `playlistDetailPage` | 歌单内歌曲分页 | 全部源 |
+| `userPlaylistsPage` | 用户歌单分页 | 仅有状态源 |
+| `favoriteTracksPage` | 收藏歌曲分页 | 仅有状态源 |
+| `userArtistsPage` | 收藏艺人分页 | 仅有状态源 |
+| `userAlbumsPage` | 收藏专辑分页 | 仅有状态源 |
 | `userProfile` | 当前用户资料 | 仅有状态源 |
 | `roamTracks` | 歌曲漫游 | 全部源 |
 | `dailyTracks` | 每日推荐歌曲 | 全部源 |

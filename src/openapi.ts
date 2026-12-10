@@ -16,9 +16,13 @@ function dataReference(name: keyof typeof schemas, array = false): Record<string
     : { ...reference, description };
 }
 
-function successResponse(name: keyof typeof schemas, array = false, summary: string) {
+function successResponse(name: keyof typeof schemas, array = false, summary: string, page?: keyof typeof schemas) {
+  const legacy = dataReference(name, array);
+  const format = array ? `${name}[]` : name;
   return {
-    description: `${summary}成功；data 为 ${array ? `${name}[]` : name}。`,
+    description: page
+      ? `${summary}成功。提供 offset 或 limit 时 data 为 ${page}，否则为 ${format}。`
+      : `${summary}成功；data 为 ${format}。`,
     content: {
       'application/json': {
         schema: {
@@ -27,7 +31,7 @@ function successResponse(name: keyof typeof schemas, array = false, summary: str
             {
               type: 'object',
               required: ['data'],
-              properties: { data: dataReference(name, array) }
+              properties: { data: page ? { oneOf: [legacy, dataReference(page)] } : legacy }
             }
           ]
         }
@@ -43,7 +47,9 @@ const routePaths = Object.fromEntries(wowRoutes.map((route) => [
       tags: [route.tag],
       summary: route.summary,
       ...(route.deprecated ? { deprecated: true } : {}),
-      description: `${route.summary}。成功响应的 data 字段为 ${route.responseArray ? `${route.response}[]` : route.response}。`,
+      description: route.pageResponse
+        ? `${route.summary}。提供 offset 或 limit 时返回分页数据。省略这两个参数时返回原格式。`
+        : `${route.summary}。成功响应的 data 字段为 ${route.responseArray ? `${route.response}[]` : route.response}。`,
       security: [{ ApiKeyAuth: [] }],
       parameters: route.parameters ?? [],
       ...(route.bodySchema ? {
@@ -54,7 +60,7 @@ const routePaths = Object.fromEntries(wowRoutes.map((route) => [
         }
       } : {}),
       responses: {
-        200: successResponse(route.response, route.responseArray, route.summary),
+        200: successResponse(route.response, route.responseArray, route.summary, route.pageResponse),
         400: { $ref: '#/components/responses/BadRequest' },
         401: { $ref: '#/components/responses/Unauthorized' },
         501: { $ref: '#/components/responses/UnsupportedFeature' },
