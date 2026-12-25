@@ -43,13 +43,12 @@ export interface WowRedirectDefinition {
 
 const paginationParams: ParameterSpec[] = [
   { name: 'offset', in: 'query', description: '相对于结果集起点的偏移量，从 0 开始。', schema: { type: 'integer', minimum: 0, default: 0 } },
-  { name: 'limit', in: 'query', description: '本次请求期望返回的最大数量；具体上限由接口决定。', schema: { type: 'integer', minimum: 1, default: 20 } }
+  { name: 'limit', in: 'query', description: '本次请求期望返回的最大数量，由客户端决定；源可以返回更少的条目，并通过 hasMore 表示还有更多。', schema: { type: 'integer', minimum: 1, default: 20 } }
 ];
 
 const userPaginationParams: ParameterSpec[] = paginationParams.map((parameter) => ({
   ...parameter,
-  description: `${parameter.description} 提供 offset 或 limit 时返回分页数据。`,
-  schema: { ...parameter.schema, ...(parameter.name === 'limit' ? { maximum: 100 } : {}) }
+  description: `${parameter.description} 提供 offset 或 limit 时返回分页数据。`
 }));
 
 export function requestsPage(request: Request): boolean {
@@ -155,10 +154,11 @@ function integerValue(value: unknown, name: string, fallback: number, min: numbe
   return parsed;
 }
 
-function paging(request: Request, max = 100, defaultLimit = 20): [number, number] {
+/** 每页数量由客户端决定，SDK 只校验为正整数。 */
+function paging(request: Request, defaultLimit = 20): [number, number] {
   return [
     integerValue(request.query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER),
-    integerValue(request.query.limit, 'limit', defaultLimit, 1, max)
+    integerValue(request.query.limit, 'limit', defaultLimit, 1, Number.MAX_SAFE_INTEGER)
   ];
 }
 
@@ -270,7 +270,7 @@ export const wowRoutes: WowRouteDefinition[] = [
     method: 'get', path: '/playlist/list', summary: '获取歌单列表', tag: 'playlist', response: 'PlaylistPage',
     parameters: [...paginationParams, { name: 'category', in: 'query', description: '歌单分类标识，可从歌单分类接口获取。', schema: { type: 'string' } }],
     run: ({ adapter }, request) => {
-      const [offset, limit] = paging(request, 50);
+      const [offset, limit] = paging(request);
       return callAdapter(adapter, 'getPlaylists', [offset, limit, stringValue(request.query.category, 'category', false)], 'playlists');
     }
   },
@@ -289,7 +289,7 @@ export const wowRoutes: WowRouteDefinition[] = [
     method: 'get', path: '/toplist/detail', summary: '获取榜单歌曲', tag: 'discovery', response: 'PlaylistDetail',
     parameters: [idParam('榜单'), ...paginationParams],
     run: ({ adapter }, request) => {
-      const [offset, limit] = paging(request, 200, 100);
+      const [offset, limit] = paging(request, 100);
       return callAdapter(adapter, 'getToplistTracks', [stringValue(request.query.id, 'id'), offset, limit], 'toplistTracks');
     }
   },
@@ -305,7 +305,7 @@ export const wowRoutes: WowRouteDefinition[] = [
   {
     method: 'get', path: '/playlist/recommended', summary: '获取推荐歌单', tag: 'playlist', response: 'PlaylistPage', parameters: paginationParams,
     run: ({ adapter }, request) => {
-      const [offset, limit] = paging(request, 50);
+      const [offset, limit] = paging(request);
       return callAdapter(adapter, 'getRecommendedPlaylist', [offset, limit], 'playlists');
     }
   },
@@ -438,14 +438,14 @@ export const wowRoutes: WowRouteDefinition[] = [
     method: 'get', path: '/artist/tracks', summary: '获取艺人歌曲', tag: 'artist', response: 'TrackPage',
     parameters: [idParam('艺人'), { name: 'order', in: 'query', description: '歌曲排序方式；默认按热度排序。', schema: { type: 'string', default: 'hot' } }, ...paginationParams],
     run: ({ adapter }, request) => {
-      const [offset, limit] = paging(request, 100, 50);
+      const [offset, limit] = paging(request, 50);
       return callAdapter(adapter, 'getArtistTracks', [stringValue(request.query.id, 'id'), stringValue(request.query.order, 'order', false) ?? 'hot', offset, limit], 'artistDetail');
     }
   },
   {
     method: 'get', path: '/artist/albums', summary: '获取艺人专辑', tag: 'artist', response: 'AlbumPage', parameters: [idParam('艺人'), ...paginationParams],
     run: ({ adapter }, request) => {
-      const [offset, limit] = paging(request, 100, 50);
+      const [offset, limit] = paging(request, 50);
       return callAdapter(adapter, 'getArtistAlbums', [stringValue(request.query.id, 'id'), offset, limit], 'artistDetail');
     }
   },

@@ -141,11 +141,12 @@ describe('createWowRouter', () => {
       .get('/v1/artist/top').set('Authorization', 'test-token').expect(501);
   });
 
-  it('艺人列表限制每页 100 条，OpenAPI 只声明分页并标记旧接口弃用', async () => {
-    const getArtists = vi.fn();
+  it('分页数量由客户端决定，OpenAPI 只声明分页并标记旧接口弃用', async () => {
+    const getArtists = vi.fn(async (offset: number, limit: number) => ({ items: [], offset, limit, hasMore: false }));
     const app = createApp({ getArtists });
-    await request(app).get('/v1/artist/list?limit=101').set('Authorization', 'test-token').expect(400);
-    expect(getArtists).not.toHaveBeenCalled();
+    await request(app).get('/v1/artist/list?limit=300').set('Authorization', 'test-token').expect(200);
+    expect(getArtists).toHaveBeenCalledWith(0, 300);
+    await request(app).get('/v1/artist/list?limit=0').set('Authorization', 'test-token').expect(400);
     const paths = openApiDocument.paths as any;
     expect(paths['/v1/artist/top'].get.deprecated).toBe(true);
     expect(paths['/v1/artist/list'].get.deprecated).toBeUndefined();
@@ -750,6 +751,9 @@ describe('同地址的用户数据分页', () => {
     const legacy = await client.get('/v1/playlist/detail?id=p&trackLimit=1').set('Authorization', 'test-token').expect(200);
     expect(legacy.body.data).toEqual({ ...playlist, trackCount: 2, tracks: [{ ...track, id: '0' }] });
     await client.get('/v1/playlist/detail?id=p&limit=1&trackLimit=1').set('Authorization', 'test-token').expect(400);
+    await client.get('/v1/playlist/detail?id=p&offset=300&limit=300').set('Authorization', 'test-token').expect(200);
+    expect(getPlaylistDetailPage).toHaveBeenLastCalledWith('p', 300, 300, undefined, undefined);
+    expect((openApiDocument.paths as any)['/v1/playlist/detail'].get.parameters.find((item: any) => item.name === 'limit').schema).not.toHaveProperty('maximum');
   });
 
   it('发布两种响应，分页必填 hasMore，并校验返回偏移', async () => {

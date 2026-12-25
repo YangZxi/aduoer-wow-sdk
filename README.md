@@ -75,7 +75,7 @@ app.listen(3000);
 | `/v1/user/album/list` | `userAlbumsPage(offset, limit)` | `userAlbumsPage` |
 | `/v1/playlist/detail` | `getPlaylistDetailPage(id, offset, limit, sort, order)` | `playlistDetailPage` |
 
-`offset` 默认 0，`limit` 默认 20，最大 100。列表返回 `{ items, offset, limit, hasMore, totalCount? }`。分页详情把当页歌曲放在原有的 `tracks` 字段，并返回 `offset`、`limit`、`hasMore` 和可选的 `totalCount`。分页详情允许省略未知的 `trackCount`，已知时填写整张歌单的曲数。分页请求可以继续传 `sort` 和 `order`，排序针对整张歌单，`trackLimit` 只用于非分页请求。
+`offset` 默认 0，`limit` 默认 20，没有上限，由客户端按需决定；源可以返回少于 `limit` 的条目，并用 `hasMore` 表示是否还有更多。列表返回 `{ items, offset, limit, hasMore, totalCount? }`。分页详情把当页歌曲放在原有的 `tracks` 字段，并返回 `offset`、`limit`、`hasMore` 和可选的 `totalCount`。分页详情允许省略未知的 `trackCount`，已知时填写整张歌单的曲数。分页请求可以继续传 `sort` 和 `order`，排序针对整张歌单，`trackLimit` 只用于非分页请求。
 
 `hasMore` 必填，`totalCount` 可省略。下一页偏移为当前 `offset` 加上实际返回条数。请保持分页顺序稳定，最后一页返回 `hasMore: false`。成功返回的空页会结束读取。
 
