@@ -1,5 +1,11 @@
 # aduoer-wow-sdk
 
+## 0.5.1
+
+### Patch Changes
+
+- 分页接口不再限制 `limit` 上限，每页数量由客户端决定；源仍可返回少于 `limit` 的条目，并通过 `hasMore` 表示是否还有更多。
+
 ## 0.5.0
 
 ### Minor Changes
